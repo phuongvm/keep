@@ -63,6 +63,8 @@ COPY --from=builder /app/examples /examples
 COPY --from=builder /app/unknown-icon.png unknown-icon.png
 # as per Openshift guidelines, https://docs.openshift.com/container-platform/4.11/openshift_images/create-images.html#use-uid_create-images
 RUN chgrp -R 0 /app && chmod -R g=u /app && \
+    sed -i 's/\r$//' /venv/lib/python3.13/site-packages/keep/entrypoint.sh && \
+    chmod +x /venv/lib/python3.13/site-packages/keep/entrypoint.sh && \
     chown -R keep:keep /app && \
     chown -R keep:keep /venv
 USER keep
