@@ -4,6 +4,7 @@ import pydantic
 import requests
 from typing import Optional, Dict, Any, List
 
+from keep.api.utils.ninerouter_client import scrub_secrets
 from keep.contextmanager.contextmanager import ContextManager
 from keep.exceptions.provider_exception import ProviderException
 from keep.providers.base.base_provider import BaseProvider
@@ -32,6 +33,8 @@ class LitellmProviderAuthConfig:
 class LitellmProvider(BaseProvider):
     PROVIDER_DISPLAY_NAME = "LiteLLM"
     PROVIDER_CATEGORY = ["AI"]
+    DEFAULT_TIMEOUT_SECONDS = 10
+    MAX_TIMEOUT_SECONDS = 15
 
     def __init__(
         self, context_manager: ContextManager, provider_id: str, config: ProviderConfig
@@ -73,6 +76,10 @@ class LitellmProvider(BaseProvider):
             stripped = stripped[:-3]
         return stripped.strip()
 
+    def _notify(self, **kwargs) -> Dict[str, Any]:
+        """Support running LiteLLM as a fail-open workflow action after deterministic paging."""
+        return self._query(**kwargs)
+
     def _query(
         self,
         prompt: str,
@@ -80,16 +87,21 @@ class LitellmProvider(BaseProvider):
         model: str = "gpt-3.5-turbo",
         max_tokens: int = 1024,
         structured_output_format: Optional[Dict[str, Any]] = None,
+        timeout: float | int | str = DEFAULT_TIMEOUT_SECONDS,
     ) -> Dict[str, Any]:
         headers = self._prepare_headers()
         formatted_messages = self._format_messages(prompt)
+        effective_timeout = min(
+            max(0.1, float(timeout)),
+            float(self.MAX_TIMEOUT_SECONDS),
+        )
 
         # Prepare the request payload
         payload = {
             "model": model,
             "messages": formatted_messages,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
+            "max_tokens": int(max_tokens),
+            "temperature": float(temperature),
         }
 
         # Add structured output format if provided
@@ -105,7 +117,7 @@ class LitellmProvider(BaseProvider):
                 f"{self.authentication_config.api_url}/chat/completions",
                 headers=headers,
                 json=payload,
-                timeout=60,
+                timeout=effective_timeout,
             )
             response.raise_for_status()
 
@@ -152,7 +164,14 @@ class LitellmProvider(BaseProvider):
             }
 
         except requests.exceptions.RequestException as e:
-            raise ProviderException(f"Error querying LiteLLM API: {str(e)}")
+            extra = (
+                (self.authentication_config.api_key,)
+                if self.authentication_config.api_key
+                else ()
+            )
+            raise ProviderException(
+                f"Error querying LiteLLM API: {scrub_secrets(str(e), extra_secrets=extra)}"
+            )
 
 
 if __name__ == "__main__":
