@@ -14,6 +14,7 @@ from sqlmodel import Session
 
 from keep.api.arq_pool import get_pool
 from keep.api.bl.enrichments_bl import EnrichmentsBl
+from keep.api.consts import KEEP_ARQ_QUEUE_BASIC
 from keep.api.core.db import (
     add_alerts_to_incident,
     add_audit,
@@ -70,7 +71,10 @@ class IncidentBl:
         self.pusher_client = pusher_client
         self.logger = logging.getLogger(__name__)
         self.ee_enabled = os.environ.get("EE_ENABLED", "false").lower() == "true"
-        self.redis = os.environ.get("REDIS", "false") == "true"
+        self.oss_auto_summary_enabled = (
+            os.environ.get("KEEP_AI_AUTO_SUMMARY_ENABLED", "false").lower() == "true"
+        )
+        self.redis = os.environ.get("REDIS", "false").lower() == "true"
 
     def create_incident(
         self,
@@ -226,10 +230,16 @@ class IncidentBl:
             fingerprints_count = get_incident_unique_fingerprint_count(
                 self.tenant_id, incident_id
             )
+            min_alerts_threshold = int(
+                os.environ.get(
+                    "MIN_INCIDENT_ALERTS_FOR_SUMMARY_GENERATION",
+                    MIN_INCIDENT_ALERTS_FOR_SUMMARY_GENERATION,
+                )
+            )
             if (
-                ee_enabled
+                (self.ee_enabled or self.oss_auto_summary_enabled)
                 and self.redis
-                and fingerprints_count > MIN_INCIDENT_ALERTS_FOR_SUMMARY_GENERATION
+                and fingerprints_count > min_alerts_threshold
                 and not incident.user_summary
             ):
                 pool = await get_pool()
@@ -237,6 +247,7 @@ class IncidentBl:
                     "process_summary_generation",
                     tenant_id=self.tenant_id,
                     incident_id=incident_id,
+                    _queue_name=KEEP_ARQ_QUEUE_BASIC,
                 )
                 self.logger.info(
                     f"Summary generation for incident {incident_id} scheduled, job: {job}",

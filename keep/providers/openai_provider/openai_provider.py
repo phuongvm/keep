@@ -4,6 +4,7 @@ import pydantic
 
 from openai import OpenAI
 
+from keep.api.utils.ninerouter_client import strip_code_fence
 from keep.contextmanager.contextmanager import ContextManager
 from keep.providers.base.base_provider import BaseProvider
 from keep.providers.models.provider_config import ProviderConfig
@@ -22,6 +23,14 @@ class OpenaiProviderAuthConfig:
         metadata={
             "required": False,
             "description": "OpenAI Platform Organization ID",
+            "sensitive": False,
+        },
+        default=None,
+    )
+    base_url: str | None = dataclasses.field(
+        metadata={
+            "required": False,
+            "description": "Custom OpenAI-compatible API Base URL (e.g. 9Router / LiteLLM)",
             "sensitive": False,
         },
         default=None,
@@ -56,10 +65,13 @@ class OpenaiProvider(BaseProvider):
         max_tokens=1024,
         structured_output_format=None,
     ):
-        client = OpenAI(
-            api_key=self.authentication_config.api_key,
-            organization=self.authentication_config.organization_id,
-        )
+        client_kwargs = {
+            "api_key": self.authentication_config.api_key,
+            "organization": self.authentication_config.organization_id,
+        }
+        if self.authentication_config.base_url and self.authentication_config.base_url.strip():
+            client_kwargs["base_url"] = self.authentication_config.base_url.strip()
+        client = OpenAI(**client_kwargs)
         response = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
@@ -68,7 +80,8 @@ class OpenaiProvider(BaseProvider):
         )
         response = response.choices[0].message.content
         try:
-            response = json.loads(response)
+            candidate = strip_code_fence(response) if isinstance(response, str) else response
+            response = json.loads(candidate)
         except Exception:
             pass
 
