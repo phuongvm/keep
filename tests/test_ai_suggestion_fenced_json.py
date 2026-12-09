@@ -162,6 +162,19 @@ def test_suggest_incidents_fails_over_and_parses_markdown_fenced_json_and_commit
 
     assert len(rung1.requests) == 1
     assert len(rung2.requests) == 1
+    # Verify system prompt explicitly includes exact required JSON schema keys
+    sent_system_prompt = rung2.requests[0]["body"]["messages"][0]["content"]
+    for required_key in (
+        '"incident_name"',
+        '"alerts"',
+        '"reasoning"',
+        '"severity"',
+        '"recommended_actions"',
+        '"confidence_score"',
+        '"confidence_explanation"',
+    ):
+        assert required_key in sent_system_prompt
+
     # Verify untrusted alert payload was scrubbed & fenced before reaching 9Router
     sent_user_prompt = rung2.requests[0]["body"]["messages"][1]["content"]
     assert "sk-alert-secret-token-123456" not in sent_user_prompt

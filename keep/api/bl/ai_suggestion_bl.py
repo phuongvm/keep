@@ -422,6 +422,22 @@ class AISuggestionBl:
         4. Explain how the confidence score was calculated, considering factors like alert similarity, topology relationships, and the strength of the correlation between alerts
 
         Use the topology data to improve your incident clustering by considering service dependencies and relationships.
+
+        Return ONLY a valid JSON object matching this exact schema (no markdown fences, no extra keys):
+        {
+          "incidents": [
+            {
+              "incident_name": "Short descriptive incident title",
+              "alerts": [1, 2],
+              "reasoning": "Why these alerts belong together and likely root cause",
+              "severity": "critical|high|warning|info|low",
+              "recommended_actions": ["Actionable step 1", "Actionable step 2"],
+              "confidence_score": 0.85,
+              "confidence_explanation": "How the confidence score was derived"
+            }
+          ]
+        }
+        Every item in "alerts" MUST be a 1-based integer index matching Alert 1..N from the input.
         """
 
         fenced_alerts = fence_untrusted("alerts", alert_descriptions)
@@ -512,16 +528,21 @@ class AISuggestionBl:
         """Process incidents and create DTOs."""
         processed_incidents = []
         for incident in incidents:
+            valid_indices = [
+                i for i in incident.alerts if isinstance(i, int) and 1 <= i <= len(alerts_dto)
+            ]
+            if not valid_indices:
+                continue
             alert_sources: Set[str] = set()
             alert_services: Set[str] = set()
-            for alert_index in incident.alerts:
+            for alert_index in valid_indices:
                 alert = alerts_dto[alert_index - 1]
                 if alert.source:
                     alert_sources.add(alert.source[0])
                 if alert.service:
                     alert_services.add(alert.service)
 
-            incident_alerts = [alerts_dto[i - 1] for i in incident.alerts]
+            incident_alerts = [alerts_dto[i - 1] for i in valid_indices]
             start_time = min(alert.lastReceived for alert in incident_alerts)
             last_seen_time = max(alert.lastReceived for alert in incident_alerts)
 
@@ -536,12 +557,12 @@ class AISuggestionBl:
                 confidence_score=incident.confidence_score,
                 confidence_explanation=incident.confidence_explanation,
                 severity=incident.severity,
-                alert_ids=[alerts_dto[i - 1].id for i in incident.alerts],
+                alert_ids=[alerts_dto[i - 1].id for i in valid_indices],
                 recommended_actions=incident.recommended_actions,
                 is_predicted=True,
                 is_candidate=True,
                 is_visible=True,
-                alerts_count=len(incident.alerts),
+                alerts_count=len(valid_indices),
                 alert_sources=list(alert_sources),
                 alerts=incident_alerts,
                 services=list(alert_services),
