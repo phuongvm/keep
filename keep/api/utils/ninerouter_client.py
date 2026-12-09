@@ -191,13 +191,14 @@ class NineRouterClient:
         candidates: Sequence[str] | str | None = None,
         model: str | None = None,
         api_key: str | None = None,
-        timeout_s: float = 10.0,
+        timeout_s: float | None = None,
         post_fn: Callable[..., requests.Response] | None = None,
     ) -> None:
         self.candidates = resolve_candidates(candidates)
         self.model = resolve_model(model)
         self._api_key = resolve_api_key(api_key)
-        self.timeout_s = max(0.1, float(timeout_s))
+        env_timeout = float(os.environ.get("NINEROUTER_TIMEOUT_SECONDS", "30.0"))
+        self.timeout_s = max(0.1, float(timeout_s if timeout_s is not None else env_timeout))
         self._post_fn = post_fn or requests.post
 
     def complete_chat(
@@ -358,7 +359,7 @@ def complete_chat(
     model: str | None = None,
     api_key: str | None = None,
     response_format: Mapping[str, Any] | None = None,
-    timeout_s: float = 10.0,
+    timeout_s: float | None = None,
     max_tokens: int | None = None,
     temperature: float | None = None,
 ) -> CompletionResult:
